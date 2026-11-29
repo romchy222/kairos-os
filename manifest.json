@@ -1,0 +1,10 @@
+{
+  "id": "kairos-os",
+  "name": "Kairos OS",
+  "version": "0.13.0",
+  "minAppVersion": "1.5.0",
+  "description": "RPG-style personal growth system: goals, habits, body, training, finance, nutrition, health, people, journals and knowledge in one dashboard.",
+  "author": "Kairos",
+  "isDesktopOnly": true,
+  "authorUrl": "https://github.com/romchy222"
+}
