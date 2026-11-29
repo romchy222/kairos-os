@@ -1,0 +1,46 @@
+name: Release
+
+# Сборка релиза из исходников и аттестация происхождения файлов (artifact attestations).
+# Запускается при пуше тега версии, совпадающего с version в manifest.json (например 0.13.1).
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build
+        run: python build.py
+
+      - name: Check version matches tag
+        run: |
+          v=$(python -c "import json;print(json.load(open('manifest.json'))['version'])")
+          test "$v" = "${GITHUB_REF_NAME}"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release/main.js
+            release/manifest.json
+            release/styles.css
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release/main.js release/manifest.json release/styles.css \
+            --title "${GITHUB_REF_NAME}" --notes "Kairos OS ${GITHUB_REF_NAME}"

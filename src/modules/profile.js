@@ -3,7 +3,8 @@
 
 const PROFILE_PATH = '00 Система/Профиль.md';
 const SELF_FOLDER = '00 Система/Кэш/Самотест профиля';
-const BACKUP_ROOT_WIN = 'C:\\Kairos OS-копии';
+// Копии хранятся внутри хранилища и пишутся через API Obsidian (без доступа к файлам вне хранилища).
+const BACKUP_ROOT_WIN = '00 Система/Резервные копии';
 const ROOT_FOLDERS = ['00 Система', '10 Цели', '20 Дни', '30 Журналы', '40 Тело', '50 Тренировки', '55 Питание', '58 Здоровье', '60 Финансы', '70 Знания', '80 Словари', '85 Люди', '90 Архив'];
 
 const SEXES = [
@@ -104,18 +105,6 @@ function parseDate(s) {
   const dt = new Date(y, mo - 1, d);
   if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
   return dt;
-}
-
-function getNode() {
-  try {
-    if (typeof require !== 'function') return null;
-    const fs = require('fs');
-    const path = require('path');
-    const os = require('os');
-    if (!fs || !path) return null;
-    if (typeof fs.cpSync !== 'function') return null;
-    return { fs: fs, path: path, os: os };
-  } catch (e) { return null; }
 }
 
 async function ensureFolder(adapter, folderPath) {
@@ -442,78 +431,67 @@ function getVaultRoot() {
   return '';
 }
 
-async function createBackup(opts) {
-  const o = opts || {};
-  const node = getNode();
-  if (!node) throw new Error('Резервные копии требуют доступа к файловой системе. Проверьте, что Obsidian запущен как настольное приложение.');
-  const root = BACKUP_ROOT_WIN;
-  if (!node.fs.existsSync(root)) node.fs.mkdirSync(root, { recursive: true });
-  const stamp = (o.test ? 'selftest_' : '') + fileStamp(new Date());
-  const dir = node.path.join(root, stamp);
-  node.fs.mkdirSync(dir, { recursive: true });
-  const src = getVaultRoot();
-  if (!src) throw new Error('Не найден путь хранилища');
-  const folders = o.test ? ['00 Система'] : ROOT_FOLDERS.slice();
-  let copied = 0;
-  for (let i = 0; i < folders.length; i++) {
-    const s = node.path.join(src, folders[i]);
-    if (!node.fs.existsSync(s)) continue;
-    const d = node.path.join(dir, folders[i]);
-    node.fs.cpSync(s, d, { recursive: true, force: true });
-    copied++;
-  }
-  if (copied === 0) {
-    try { node.fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* уже удалено */ }
-    throw new Error('В хранилище нет папок данных для копирования');
-  }
-  return { path: dir, copied: copied };
-}
-
-function dirSize(fs, path, dir) {
-  let s = 0;
-  let list = [];
-  try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return s; }
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i];
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) s += dirSize(fs, path, p);
-    else { try { s += fs.statSync(p).size; } catch (e) { /* файл недоступен */ } }
-  }
-  return s;
-}
-
-function countFiles(fs, path, dir) {
+async function copyTree(a, from, to, skip) {
   let n = 0;
-  let list = [];
-  try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return n; }
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i];
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) n += countFiles(fs, path, p);
-    else n++;
+  if (from === skip || !(await a.exists(from))) return 0;
+  await ensureFolder(a, to);
+  const l = await a.list(from);
+  for (const f of l.files) {
+    const name = f.slice(f.lastIndexOf('/') + 1);
+    await a.writeBinary(to + '/' + name, await a.readBinary(f));
+    n++;
+  }
+  for (const d of l.folders) {
+    if (d === skip) continue;
+    n += await copyTree(a, d, to + '/' + d.slice(d.lastIndexOf('/') + 1), skip);
   }
   return n;
 }
 
-function listBackups() {
-  const node = getNode();
-  if (!node) return { ok: false, items: [], root: BACKUP_ROOT_WIN, error: 'Нет доступа к файловой системе' };
-  const root = BACKUP_ROOT_WIN;
-  let exists = false;
-  try { exists = node.fs.existsSync(root); } catch (e) { exists = false; }
-  if (!exists) return { ok: true, items: [], root: root };
-  let names = [];
-  try { names = node.fs.readdirSync(root); } catch (e) { return { ok: false, items: [], root: root, error: 'Не удалось прочитать папку копий' }; }
-  const items = [];
-  for (let i = 0; i < names.length; i++) {
-    const n = names[i];
-    if (!/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(n)) continue;
-    const p = node.path.join(root, n);
-    let size = 0;
-    try { size = dirSize(node.fs, node.path, p); } catch (e) { size = 0; }
-    items.push({ name: n, path: p, size: size });
+async function treeStats(a, dir) {
+  let files = 0, size = 0;
+  if (!(await a.exists(dir))) return { files: 0, size: 0 };
+  const l = await a.list(dir);
+  for (const f of l.files) {
+    files++;
+    try { const st = await a.stat(f); size += st && st.size ? st.size : 0; } catch (e) { /* нет данных */ }
   }
-  items.sort(function (a, b) { return b.name < a.name ? -1 : (b.name > a.name ? 1 : 0); });
+  for (const d of l.folders) { const t = await treeStats(a, d); files += t.files; size += t.size; }
+  return { files: files, size: size };
+}
+
+async function createBackup(opts) {
+  const o = opts || {};
+  const a = vaultAdapter;
+  if (!a) throw new Error('Нет доступа к файлам хранилища');
+  const stamp = (o.test ? 'selftest_' : '') + fileStamp(new Date());
+  const dir = BACKUP_ROOT_WIN + '/' + stamp;
+  const folders = o.test ? ['00 Система'] : ROOT_FOLDERS.slice();
+  let copied = 0, files = 0;
+  for (let i = 0; i < folders.length; i++) {
+    if (!(await a.exists(folders[i]))) continue;
+    files += await copyTree(a, folders[i], dir + '/' + folders[i], BACKUP_ROOT_WIN);
+    copied++;
+  }
+  if (copied === 0) throw new Error('В хранилище нет папок данных для копирования');
+  return { path: dir, copied: copied, files: files };
+}
+
+async function listBackups() {
+  const a = vaultAdapter;
+  const root = BACKUP_ROOT_WIN;
+  if (!a) return { ok: false, items: [], root: root, error: 'Нет доступа к файлам хранилища' };
+  if (!(await a.exists(root))) return { ok: true, items: [], root: root };
+  let l;
+  try { l = await a.list(root); } catch (e) { return { ok: false, items: [], root: root, error: 'Не удалось прочитать папку копий' }; }
+  const items = [];
+  for (const d of l.folders) {
+    const n = d.slice(d.lastIndexOf('/') + 1);
+    if (!/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(n)) continue;
+    const st = await treeStats(a, d);
+    items.push({ name: n, path: d, size: st.size });
+  }
+  items.sort(function (x, y) { return y.name < x.name ? -1 : (y.name > x.name ? 1 : 0); });
   return { ok: true, items: items, root: root };
 }
 
@@ -677,10 +655,10 @@ function renderReadiness(box, ui) {
   }
 }
 
-function renderBackups(box, ui) {
+async function renderBackups(box, ui) {
   const h = ui.h;
   ui.clear(box);
-  const info = listBackups();
+  const info = await listBackups();
 
   box.appendChild(h('div', { class: 'kai-kv' },
     h('span', { class: 'kai-kv-k', text: 'Папка копий' }),
@@ -908,18 +886,15 @@ async function selfTest() {
   });
 
   await t('Резервная копия: копирование и удаление пробной', async function () {
-    const node = getNode();
-    if (!node) return { ok: false, detail: 'нет доступа к файловой системе' };
     await ensureFolder(vaultAdapter, SELF_FOLDER);
     const sentPath = SELF_FOLDER + '/Метка копии.txt';
     await vaultAdapter.write(sentPath, 'ok ' + Date.now());
     const r = await createBackup({ test: true });
-    const exists = node.fs.existsSync(r.path);
-    let files = 0;
-    try { files = countFiles(node.fs, node.path, r.path); } catch (e) { files = 0; }
-    const sentFound = exists && node.fs.existsSync(node.path.join(r.path, '00 Система', 'Кэш', 'Самотест профиля', 'Метка копии.txt'));
+    const exists = await vaultAdapter.exists(r.path);
+    const files = r.files;
+    const sentFound = exists && await vaultAdapter.exists(r.path + '/' + sentPath);
     try { await vaultAdapter.remove(sentPath); } catch (e) { /* уже удалён */ }
-    try { node.fs.rmSync(r.path, { recursive: true, force: true }); } catch (e) { /* уже удалена */ }
+    try { await vaultAdapter.rmdir(r.path, true); } catch (e) { /* уже удалена */ }
     return { ok: exists && files > 0 && sentFound, detail: 'скопировано файлов: ' + files + ', метка ' + (sentFound ? 'найдена' : 'не найдена') };
   });
 

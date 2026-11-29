@@ -1724,19 +1724,9 @@ async function probeTables(plugin) {
   return n;
 }
 
-function readModuleSource(name) {
-  var p = pluginRef;
-  if (!p || !p.manifest || !p.manifest.dir) { return null; }
-  var vault = '';
-  try { vault = p.app.vault.adapter.basePath; } catch (e0) { vault = ''; }
-  if (!vault) { return null; }
-  var fs = null;
-  try { fs = require('fs'); } catch (e1) { return null; }
-  if (!fs) { return null; }
-  var dir = String(p.manifest.dir).split('/').join('\\');
-  var file = String(vault) + '\\' + dir + '\\modules\\' + name;
-  try { return fs.readFileSync(file, 'utf8'); } catch (e2) { return null; }
-}
+// Чтение исходников с диска убрано: в релизе модули вшиты в main.js, а прямой доступ
+// к файловой системе запрещён правилами каталога Obsidian.
+function readModuleSource(name) { return null; }
 
 function formMarks() {
   var uiMod = modOf(pluginRef, 'ui');
@@ -1880,9 +1870,8 @@ async function sourceAppendix() {
     ['dictionaries.js', 'openWordModal'],
     ['people.js', 'openContactModal']
   ];
-  var fs = null;
-  try { fs = require('fs'); } catch (e2) { fs = null; }
-  if (!fs) { lines.push('fs недоступен'); return lines.join('\n'); }
+  lines.push('Исходники модулей вшиты в main.js — построчный разбор недоступен.');
+  return lines.join(String.fromCharCode(10));
   for (var i = 0; i < targets.length; i++) {
     var file = base + '/modules/' + targets[i][0];
     var name = targets[i][1];
