@@ -9,7 +9,7 @@ const MODULES = [
   'formkit', 'catalogs', 'overview', 'finstyle', 'badges', 'profileview', 'settings', 'graph',
   'quick', 'demo', 'onboarding', 'weekly'
 ];
-const VERSION = '0.13.1';
+const VERSION = '0.13.2';
 const BUNDLED = {};
 /*__KAIROS_MODULES__*/
 function msgOf(e) { return e && e.message ? e.message : String(e); }

@@ -176,7 +176,7 @@ async function runCmd() {
       }
     };
     const fn = new Function('app', 'plugin', 'h', 'return (async function () {\n' + code + '\n})();');
-    const r = await withTimeout(fn(host.app, host, helpers), 30000);
+    const r = await withTimeout(fn(host.app, host, helpers), 240000);
     out = typeof r === 'string' ? r : safeJsonFull(r);
   } catch (e) { out = 'ОШИБКА: ' + msgOf(e); }
   try { fs.writeFileSync(path.join(absDir, CMD_OUT), String(out), 'utf8'); } catch (e) {}
